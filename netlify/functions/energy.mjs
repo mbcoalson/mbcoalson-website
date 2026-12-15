@@ -10,7 +10,8 @@ const PREFIX = '/tools/energy';
 const WIDGET = '<script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>';
 const COOKIE = `document.cookie='nf_jwt='+t+'; Path=${PREFIX}; Max-Age=3600; SameSite=Strict'+(location.protocol==='https:'?'; Secure':'')`;
 
-export const config = { path: [PREFIX, `${PREFIX}/*`] };
+// Netlify reads this without running the file, so the addresses must be written out.
+export const config = { path: ['/tools/energy', '/tools/energy/*'] };
 
 const reply = (status, body, type = 'application/json') =>
   new Response(typeof body === 'string' ? body : JSON.stringify(body), {
