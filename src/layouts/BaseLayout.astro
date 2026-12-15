@@ -29,6 +29,10 @@ const {
       rel="stylesheet"
     />
     <script defer src="https://cloud.umami.is/script.js" data-website-id="2b4103a3-fbc9-4252-babc-99e87ee62bd4"></script>
+    <!-- Netlify Identity invite and password-reset emails land on the home page; hand them to the tool's sign-in page. -->
+    <script is:inline>
+      if (/^#(invite|recovery|confirmation)_token=/.test(location.hash)) location.replace('/tools/energy/' + location.hash);
+    </script>
   </head>
   <body>
     <Nav />

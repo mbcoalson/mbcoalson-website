@@ -1,0 +1,112 @@
+// Home energy tool: sign-in gate and relay.
+// Nothing under /tools/energy is served without a signed-in, invited Netlify Identity user.
+// The simulator runs elsewhere; this function is the only thing that holds its key.
+//
+// Netlify environment variables (set in the Netlify UI, never in this repository):
+//   ENERGY_TOOL_URL   e.g. https://<machine>.<tailnet>.ts.net:10000
+//   ENERGY_TOOL_KEY   the RETOOL_KEY value from the server
+
+const PREFIX = '/tools/energy';
+const WIDGET = '<script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>';
+const COOKIE = `document.cookie='nf_jwt='+t+'; Path=${PREFIX}; Max-Age=3600; SameSite=Strict'+(location.protocol==='https:'?'; Secure':'')`;
+
+export const config = { path: [PREFIX, `${PREFIX}/*`] };
+
+const reply = (status, body, type = 'application/json') =>
+  new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
+  });
+
+function token(request) {
+  const header = request.headers.get('authorization') || '';
+  if (header.startsWith('Bearer ')) return header.slice(7);
+  return (request.headers.get('cookie') || '').match(/(?:^|;\s*)nf_jwt=([^;]+)/)?.[1];
+}
+
+// Returns the signed-in user's record, or null.
+async function signedIn(request) {
+  const value = token(request);
+  if (!value) return null;
+  const origin = process.env.URL || new URL(request.url).origin;
+  try {
+    const check = await fetch(`${origin}/.netlify/identity/user`, {
+      headers: { Authorization: `Bearer ${value}` },
+      signal: AbortSignal.timeout(8000),
+    });
+    return check.ok ? await check.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+const loginPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in: home energy tool</title>
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}
+button{font-size:1rem;padding:.7rem 1.2rem}</style></head><body>
+<h1>Home energy tool</h1><p>Invited testers only.</p><button id="in">Sign in</button><p id="msg"></p>
+${WIDGET}
+<script>
+const id = window.netlifyIdentity;
+async function enter(user) {
+  if (!user) return;
+  if (sessionStorage.getItem('tried')) { document.getElementById('msg').textContent = 'Sign-in was not accepted. Sign out and try again.'; id.logout(); sessionStorage.removeItem('tried'); return; }
+  const t = await user.jwt(true); ${COOKIE};
+  sessionStorage.setItem('tried', '1'); location.reload();
+}
+id.on('init', enter); id.on('login', enter); id.init();
+document.getElementById('in').onclick = () => id.open('login');
+</script></body></html>`;
+
+// Added to the tool page: keep the hourly sign-in token fresh while it is open.
+const keepAlive = `${WIDGET}
+<script>
+sessionStorage.removeItem('tried');
+const id = window.netlifyIdentity;
+async function fresh() { const u = id.currentUser(); if (u) { const t = await u.jwt(); ${COOKIE}; } }
+id.on('init', fresh); id.init(); setInterval(fresh, 600000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); });
+</script>
+</body>`;
+
+export default async function handler(request) {
+  const url = new URL(request.url);
+  if (url.pathname === PREFIX) return Response.redirect(new URL(`${PREFIX}/`, url), 301);
+  const path = url.pathname.slice(PREFIX.length);                // "/", "/questions", "/run", ...
+  const allowed =
+    (request.method === 'GET' && /^\/(questions|report\/[\w-]{10,40}(\/page)?)?$/.test(path)) ||
+    (request.method === 'POST' && /^\/(run|report|upgrades|submit)$/.test(path));
+  if (!allowed) return reply(404, { error: 'Not found.' });
+
+  const user = await signedIn(request);
+  if (!user) {
+    return path === '/' ? reply(200, loginPage, 'text/html; charset=utf-8')
+                        : reply(401, { error: 'Sign in again (reload the page).' });
+  }
+
+  const { ENERGY_TOOL_URL: base, ENERGY_TOOL_KEY: key } = process.env;
+  if (!base || !key) return reply(503, { error: 'The tool is not set up yet.' });
+
+  const init = { method: request.method, headers: { 'X-Tool-Key': key }, signal: AbortSignal.timeout(50000) };
+  if (request.method === 'POST') {
+    if (request.headers.get('content-type') !== 'application/json') return reply(415, { error: 'Send JSON.' });
+    const body = await request.text();
+    if (path === '/submit') init.headers['X-Tool-User'] = String(user.email || '').replace(/[^\x20-\x7e]/g, '').slice(0, 200);
+    if (body.length > 20000) return reply(413, { error: 'Too large.' });
+    init.headers['Content-Type'] = 'application/json';
+    init.body = body;
+  }
+  let upstream;
+  try {
+    upstream = await fetch(base.replace(/\/$/, '') + path, init);
+  } catch {
+    return reply(503, { error: 'The simulator is offline right now. Try again later.' });
+  }
+  const type = upstream.headers.get('content-type') || 'application/json';
+  let body = await upstream.text();
+  if (upstream.status === 401 || upstream.status === 403) {
+    return reply(502, { error: 'The website and the simulator are not set up to talk to each other.' });
+  }
+  if (path === '/' && upstream.ok) body = body.replace('</body>', () => keepAlive);
+  return reply(upstream.status, body, type);
+}
