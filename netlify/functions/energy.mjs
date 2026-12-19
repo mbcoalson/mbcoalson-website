@@ -14,13 +14,13 @@ const COOKIE = `document.cookie='nf_jwt='+t+'; Path=${PREFIX}; Max-Age=3600; Sam
 // Netlify reads this without running the file, so the addresses must be written out.
 export const config = { path: ['/tools/energy', '/tools/energy/*'] };
 
-// Tolerates paste artifacts in any combination: spaces, quotes and a leading "RETOOL_KEY=".
+// Tolerates paste artifacts in any combination: spaces, quotes and a leading "NAME=" (RETOOL_KEY=, ENERGY_TOOL_KEY=, any variable name).
 // Each pass trims, then strips one layer of outer quotes or one prefix, until nothing changes.
 // Every change shortens the text, so this always ends, however deeply the key is wrapped.
 function cleanKey(raw) {
   let value = String(raw || '');
   for (;;) {
-    const next = value.trim().replace(/^RETOOL_KEY\s*=/, '').replace(/^(["'])(.*)\1$/s, '$2');
+    const next = value.trim().replace(/^[A-Za-z_][A-Za-z0-9_]*\s*=/, '').replace(/^(["'])(.*)\1$/s, '$2');
     if (next === value) return value;
     value = next;
   }
