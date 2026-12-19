@@ -16,14 +16,14 @@ export const config = { path: ['/tools/energy', '/tools/energy/*'] };
 
 // Tolerates paste artifacts in any combination: spaces, quotes and a leading "RETOOL_KEY=".
 // Each pass trims, then strips one layer of outer quotes or one prefix, until nothing changes.
+// Every change shortens the text, so this always ends, however deeply the key is wrapped.
 function cleanKey(raw) {
   let value = String(raw || '');
-  for (let pass = 0; pass < 6; pass++) {
+  for (;;) {
     const next = value.trim().replace(/^RETOOL_KEY\s*=/, '').replace(/^(["'])(.*)\1$/s, '$2');
-    if (next === value) break;
+    if (next === value) return value;
     value = next;
   }
-  return value.trim();
 }
 
 const reply = (status, body, type = 'application/json') =>
