@@ -14,6 +14,18 @@ const COOKIE = `document.cookie='nf_jwt='+t+'; Path=${PREFIX}; Max-Age=3600; Sam
 // Netlify reads this without running the file, so the addresses must be written out.
 export const config = { path: ['/tools/energy', '/tools/energy/*'] };
 
+// Tolerates paste artifacts in any combination: spaces, quotes and a leading "RETOOL_KEY=".
+// Each pass trims, then strips one layer of outer quotes or one prefix, until nothing changes.
+// Every change shortens the text, so this always ends, however deeply the key is wrapped.
+function cleanKey(raw) {
+  let value = String(raw || '');
+  for (;;) {
+    const next = value.trim().replace(/^RETOOL_KEY\s*=/, '').replace(/^(["'])(.*)\1$/s, '$2');
+    if (next === value) return value;
+    value = next;
+  }
+}
+
 const reply = (status, body, type = 'application/json') =>
   new Response(typeof body === 'string' ? body : JSON.stringify(body), {
     status,
@@ -88,9 +100,8 @@ export default async function handler(request) {
                         : reply(401, { error: 'Sign in again (reload the page).' });
   }
 
-  // Tolerate a pasted "RETOOL_KEY=" prefix, quotes or stray spaces around the key.
   const base = (process.env.ENERGY_TOOL_URL || '').trim();
-  const key = (process.env.ENERGY_TOOL_KEY || '').trim().replace(/^RETOOL_KEY=/, '').replace(/^["']|["']$/g, '');
+  const key = cleanKey(process.env.ENERGY_TOOL_KEY);
   if (!base || !key) return reply(503, { error: 'The tool is not set up yet.' });
 
   const init = { method: request.method, headers: { 'X-Tool-Key': key }, signal: AbortSignal.timeout(50000) };
