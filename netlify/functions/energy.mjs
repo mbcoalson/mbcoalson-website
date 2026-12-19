@@ -88,7 +88,9 @@ export default async function handler(request) {
                         : reply(401, { error: 'Sign in again (reload the page).' });
   }
 
-  const { ENERGY_TOOL_URL: base, ENERGY_TOOL_KEY: key } = process.env;
+  // Tolerate a pasted "RETOOL_KEY=" prefix, quotes or stray spaces around the key.
+  const base = (process.env.ENERGY_TOOL_URL || '').trim();
+  const key = (process.env.ENERGY_TOOL_KEY || '').trim().replace(/^RETOOL_KEY=/, '').replace(/^["']|["']$/g, '');
   if (!base || !key) return reply(503, { error: 'The tool is not set up yet.' });
 
   const init = { method: request.method, headers: { 'X-Tool-Key': key }, signal: AbortSignal.timeout(50000) };
@@ -113,7 +115,8 @@ export default async function handler(request) {
     return reply(503, { error: 'The simulator is offline right now. Try again later.' });
   }
   if (upstream.status === 401 || upstream.status === 403) {
-    return reply(502, { error: 'The website and the simulator are not set up to talk to each other.' });
+    // Signed-in users only. Says how long the stored key is (a good key is 64 characters), never its value.
+    return reply(502, { error: `The website and the simulator are not set up to talk to each other (the key stored in Netlify is ${key.length} characters; it should be 64).` });
   }
   if (path === '/' && upstream.ok) body = body.replace('</body>', () => keepAlive);
   return reply(upstream.status, body, type);
