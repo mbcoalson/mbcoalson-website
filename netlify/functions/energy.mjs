@@ -56,7 +56,9 @@ async function enter(user) {
   const t = await user.jwt(true); ${COOKIE};
   sessionStorage.setItem('tried', '1'); location.reload();
 }
-id.on('init', enter); id.on('login', enter); id.init();
+// The widget script starts itself when it loads. Calling init() again adds a second, invisible
+// full-screen copy that swallows clicks, so only listen here.
+id.on('init', enter); id.on('login', enter);
 document.getElementById('in').onclick = () => id.open('login');
 </script></body></html>`;
 
@@ -66,7 +68,7 @@ const keepAlive = `${WIDGET}
 sessionStorage.removeItem('tried');
 const id = window.netlifyIdentity;
 async function fresh() { const u = id.currentUser(); if (u) { const t = await u.jwt(); ${COOKIE}; } }
-id.on('init', fresh); id.init(); setInterval(fresh, 600000);
+id.on('init', fresh); setInterval(fresh, 600000);   // no init(): the widget starts itself
 document.addEventListener('visibilitychange', () => { if (!document.hidden) fresh(); });
 </script>
 </body>`;
