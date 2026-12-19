@@ -7,6 +7,7 @@
 //   ENERGY_TOOL_KEY   the RETOOL_KEY value from the server
 
 const PREFIX = '/tools/energy';
+const MAX_BODY = 20000;        // bytes; the simulator enforces the same cap
 const WIDGET = '<script src="https://identity.netlify.com/v1/netlify-identity-widget.js"></script>';
 const COOKIE = `document.cookie='nf_jwt='+t+'; Path=${PREFIX}; Max-Age=3600; SameSite=Strict'+(location.protocol==='https:'?'; Secure':'')`;
 
@@ -90,21 +91,25 @@ export default async function handler(request) {
 
   const init = { method: request.method, headers: { 'X-Tool-Key': key }, signal: AbortSignal.timeout(50000) };
   if (request.method === 'POST') {
-    if (request.headers.get('content-type') !== 'application/json') return reply(415, { error: 'Send JSON.' });
+    // Compare only the media type, so "application/json; charset=utf-8" is accepted.
+    const mediaType = (request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (mediaType !== 'application/json') return reply(415, { error: 'Send JSON.' });
+    if (Number(request.headers.get('content-length')) > MAX_BODY) return reply(413, { error: 'Too large.' });
     const body = await request.text();
+    if (new TextEncoder().encode(body).length > MAX_BODY) return reply(413, { error: 'Too large.' });
     if (path === '/submit') init.headers['X-Tool-User'] = String(user.email || '').replace(/[^\x20-\x7e]/g, '').slice(0, 200);
-    if (body.length > 20000) return reply(413, { error: 'Too large.' });
     init.headers['Content-Type'] = 'application/json';
     init.body = body;
   }
-  let upstream;
+  // Reading the body can fail after the headers arrive, so it belongs inside the same try.
+  let upstream, type, body;
   try {
     upstream = await fetch(base.replace(/\/$/, '') + path, init);
+    type = upstream.headers.get('content-type') || 'application/json';
+    body = await upstream.text();
   } catch {
     return reply(503, { error: 'The simulator is offline right now. Try again later.' });
   }
-  const type = upstream.headers.get('content-type') || 'application/json';
-  let body = await upstream.text();
   if (upstream.status === 401 || upstream.status === 403) {
     return reply(502, { error: 'The website and the simulator are not set up to talk to each other.' });
   }
