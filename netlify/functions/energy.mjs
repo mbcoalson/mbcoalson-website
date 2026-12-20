@@ -91,7 +91,7 @@ export default async function handler(request) {
   const path = url.pathname.slice(PREFIX.length);                // "/", "/questions", "/run", ...
   const page = path === '/' || path === '/hearth';                // "/hearth" is the Hearth design draft
   const allowed =
-    (request.method === 'GET' && /^\/(hearth|questions|art\/[a-z]+\.webp|report\/[\w-]{10,40}(\/(page|data))?)?$/.test(path)) ||
+    (request.method === 'GET' && /^\/(hearth|questions|art\/[a-z-]+\.webp|report\/[\w-]{10,40}(\/(page|data))?)?$/.test(path)) ||
     (request.method === 'POST' && /^\/(run|report|upgrades|submit)$/.test(path));
   if (!allowed) return reply(404, { error: 'Not found.' });
 
