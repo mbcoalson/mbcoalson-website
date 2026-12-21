@@ -27,7 +27,7 @@ function cleanKey(raw) {
 }
 
 const reply = (status, body, type = 'application/json') =>
-  new Response(typeof body === 'string' ? body : JSON.stringify(body), {
+  new Response(typeof body === 'string' || body instanceof ArrayBuffer ? body : JSON.stringify(body), {
     status,
     headers: { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
   });
@@ -89,14 +89,15 @@ export default async function handler(request) {
   const url = new URL(request.url);
   if (url.pathname === PREFIX) return Response.redirect(new URL(`${PREFIX}/`, url), 301);
   const path = url.pathname.slice(PREFIX.length);                // "/", "/questions", "/run", ...
+  const page = path === '/' || path === '/hearth';                // "/hearth" is the Hearth design draft
   const allowed =
-    (request.method === 'GET' && /^\/(questions|report\/[\w-]{10,40}(\/page)?)?$/.test(path)) ||
+    (request.method === 'GET' && /^\/(hearth|questions|art\/[a-z-]+\.webp|report\/[\w-]{10,40}(\/(page|data))?)?$/.test(path)) ||
     (request.method === 'POST' && /^\/(run|report|upgrades|submit)$/.test(path));
   if (!allowed) return reply(404, { error: 'Not found.' });
 
   const user = await signedIn(request);
   if (!user) {
-    return path === '/' ? reply(200, loginPage, 'text/html; charset=utf-8')
+    return page ? reply(200, loginPage, 'text/html; charset=utf-8')
                         : reply(401, { error: 'Sign in again (reload the page).' });
   }
 
@@ -121,7 +122,7 @@ export default async function handler(request) {
   try {
     upstream = await fetch(base.replace(/\/$/, '') + path, init);
     type = upstream.headers.get('content-type') || 'application/json';
-    body = await upstream.text();
+    body = type.startsWith('image/') ? await upstream.arrayBuffer() : await upstream.text();
   } catch {
     return reply(503, { error: 'The simulator is offline right now. Try again later.' });
   }
@@ -129,6 +130,6 @@ export default async function handler(request) {
     // Signed-in users only. Says how long the stored key is (a good key is 64 characters), never its value.
     return reply(502, { error: `The website and the simulator are not set up to talk to each other (the key stored in Netlify is ${key.length} characters; it should be 64).` });
   }
-  if (path === '/' && upstream.ok) body = body.replace('</body>', () => keepAlive);
+  if (page && upstream.ok) body = body.replace('</body>', () => keepAlive);
   return reply(upstream.status, body, type);
 }
