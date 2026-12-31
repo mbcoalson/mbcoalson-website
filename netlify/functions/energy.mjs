@@ -54,11 +54,47 @@ async function signedIn(request) {
   }
 }
 
+// Plain-text guide for a person's own AI assistant (agent). Public: it describes routes that still need sign-in.
+// The first try at an agent door; the planned agent connection (MCP server) will replace it.
+const agentGuide = `# Home energy tool: notes for AI assistants
+
+What it is: Mat Coalson's home energy estimator, in testing with invited people. It runs a real
+building simulation (EnergyPlus, through the national laboratory's OpenStudio-HPXML) for one home
+and reports yearly electricity and gas use, where it goes, and which answers were guesses.
+
+Sign-in: invited people only. The person signs in themselves at ${PREFIX}/ in their own browser.
+Never ask the person for their password. If you work inside their signed-in browser, the routes
+below accept the same sign-in (same-origin fetch, cookie sent automatically).
+
+Routes (all under ${PREFIX}, all need the person's sign-in):
+  GET  /questions           Every question: key, label, type, options or min/max, required, help.
+                            Choices must be one of "options" (case and spacing are forgiven).
+                            "unknown" (or leaving a key out) means "I don't know": a typical value is
+                            assumed and reported back as a guess.
+  POST /run                 JSON {key: answer, ...}. About 10 seconds. Returns summary (kWh, therms,
+                            end uses, bill comparison), notes (each value, with source "you" or
+                            "assumed"), money, ideas (upgrades worth comparing), and ignored (keys that
+                            are not questions). A 400 lists every problem at once, with allowed answers.
+  POST /report              Same answers. Starts the full report (about 30 simulations, ~3 minutes).
+  POST /upgrades            Same answers. Starts the upgrade comparison (~3 minutes).
+                            Both return {id}; one report runs at a time for everyone.
+  GET  /report/<id>         Progress: {state: running|done|failed, done, total}. Poll every 15 s or more.
+  GET  /report/<id>/data    Finished results as data.   GET /report/<id>/page  The same as a page.
+
+Be a good guest:
+  - Limits are shared with family testers: per person about 5 quick runs a minute and 2 reports an
+    hour. Ask your person which variations matter before running many; a 429 says how long to wait.
+  - "Send this to Mat" (POST /submit) shares the person's answers and email with Mat. Only call it
+    when the person has asked you to, in their own words.
+  - Results are estimates for learning, not a code, rating or sizing document. Say so.
+`;
+
 const loginPage = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Sign in: home energy tool</title>
 <style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:28rem;margin:3rem auto;padding:0 1rem}
 button{font-size:1rem;padding:.7rem 1.2rem}</style></head><body>
 <h1>Home energy tool</h1><p>Invited testers only.</p><button id="in">Sign in</button><p id="msg"></p>
+<p><small>Using an AI assistant? It can read <a href="${PREFIX}/agents.txt">notes for AI assistants</a>.</small></p>
 ${WIDGET}
 <script>
 const id = window.netlifyIdentity;
@@ -89,6 +125,7 @@ export default async function handler(request) {
   const url = new URL(request.url);
   if (url.pathname === PREFIX) return Response.redirect(new URL(`${PREFIX}/`, url), 301);
   const path = url.pathname.slice(PREFIX.length);                // "/", "/questions", "/run", ...
+  if (request.method === 'GET' && path === '/agents.txt') return reply(200, agentGuide, 'text/plain; charset=utf-8');
   const page = path === '/' || path === '/hearth';                // "/hearth" is the Hearth design draft
   const allowed =
     (request.method === 'GET' && /^\/(hearth|questions|art\/[a-z-]+\.webp|report\/[\w-]{10,40}(\/(page|data))?)?$/.test(path)) ||
@@ -98,7 +135,8 @@ export default async function handler(request) {
   const user = await signedIn(request);
   if (!user) {
     return page ? reply(200, loginPage, 'text/html; charset=utf-8')
-                        : reply(401, { error: 'Sign in again (reload the page).' });
+                        : reply(401, { error: 'Sign in again (reload the page).',
+                                       agents: `Sign-in needed. The person signs in at ${PREFIX}/ in their own browser; see ${PREFIX}/agents.txt.` });
   }
 
   const base = (process.env.ENERGY_TOOL_URL || '').trim();
@@ -113,7 +151,8 @@ export default async function handler(request) {
     if (Number(request.headers.get('content-length')) > MAX_BODY) return reply(413, { error: 'Too large.' });
     const body = await request.text();
     if (new TextEncoder().encode(body).length > MAX_BODY) return reply(413, { error: 'Too large.' });
-    if (path === '/submit') init.headers['X-Tool-User'] = String(user.email || '').replace(/[^\x20-\x7e]/g, '').slice(0, 200);
+    // Every POST names the signed-in person, so the simulator can limit each person separately.
+    init.headers['X-Tool-User'] = String(user.email || '').replace(/[^\x20-\x7e]/g, '').slice(0, 200);
     init.headers['Content-Type'] = 'application/json';
     init.body = body;
   }
