@@ -129,7 +129,7 @@ export default async function handler(request) {
   const page = path === '/' || path === '/hearth';                // "/hearth" is the Hearth design draft
   const allowed =
     (request.method === 'GET' && /^\/(hearth|questions|art\/[a-z-]+\.webp|report\/[\w-]{10,40}(\/(page|data))?)?$/.test(path)) ||
-    (request.method === 'POST' && /^\/(run|report|upgrades|submit)$/.test(path));
+    (request.method === 'POST' && /^\/(run|report|upgrades|submit|calibrate)$/.test(path));   // calibrate = match my monthly bills
   if (!allowed) return reply(404, { error: 'Not found.' });
 
   const user = await signedIn(request);
