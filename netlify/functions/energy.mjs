@@ -81,6 +81,25 @@ Routes (all under ${PREFIX}, all need the person's sign-in):
   GET  /report/<id>         Progress: {state: running|done|failed, done, total}. Poll every 15 s or more.
   GET  /report/<id>/data    Finished results as data.   GET /report/<id>/page  The same as a page.
 
+Greenhouse gases (CO2e, metric tonnes a year), next to dollars:
+  /run "emissions"          Your home today: a footprint at the grid's AVERAGE rate (EPA eGRID2023 for
+                            the home's subregion) plus gas and propane, including getting the fuel to you.
+                            Fields: tonnes, low, high (high allows for more methane leakage), grid,
+                            grid_code, forecast_region, note, factors (sources and method). Null if the
+                            city has no data.
+  Upgrade comparison        In /report/<id>/data: each rows[] entry has "dollars" and "dollars_range", and
+                            "co2" {tonnes, low, high}, saved (+)
+                            or added (-) per year, at the grid's LONG-RUN MARGINAL rates (NLR Cambium 2024,
+                            hour by hour, levelized over 15 years), and "tradeoff": plain words when dollars
+                            and emissions point different ways, else null. Also base.co2 (the footprint)
+                            and emissions_method. "co2" is null in Alaska and Hawaii (no grid forecast);
+                            that means not available, not zero.
+  The two use different electricity rates on purpose (in Denver the average is about 3 times the
+  marginal rate). Never subtract an upgrade's "co2" from the footprint to get "your home after"; quote
+  each as what it is. Quote the range (low to high) with the middle value, not the middle value alone.
+  Report dollars and emissions separately; there is no combined score, and when "tradeoff" is present,
+  relay it rather than picking a side for the person.
+
 Be a good guest:
   - Limits are shared with family testers: per person about 5 quick runs a minute and 2 reports an
     hour. Ask your person which variations matter before running many; a 429 says how long to wait.
